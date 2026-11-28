@@ -42,38 +42,6 @@
 
 using namespace engine;
 
-namespace {
-    void setUniform(const Material* m, const std::string& name, int value) {
-        m->setInt(name, value);
-    }
-    void setUniform(const Material* m, const std::string& name, float value) {
-        m->setFloat(name, value);
-    }
-    void setUniform(const Material* m, const std::string& name, const glm::vec2& value) {
-        m->setVec2(name, value);
-    }
-
-    void setUniform(const Material* m, const std::string& name, const std::vector<float>& values) {
-        glProgramUniform1fv(
-            m->id(),
-            glGetUniformLocation(m->id(), name.c_str()),
-            static_cast<GLsizei>(values.size()),
-            values.data()
-        );
-    }
-
-    void setUniform(
-        const Material* m, const std::string& name, const std::vector<glm::vec2>& values
-    ) {
-        glProgramUniform2fv(
-            m->id(),
-            glGetUniformLocation(m->id(), name.c_str()),
-            static_cast<GLsizei>(values.size()),
-            reinterpret_cast<const float*>(values.data())
-        );
-    }
-}  // namespace
-
 std::string RenderStats::toString() const {
     return std::format(
         "Draw Calls: {}, Vertices: {}, Triangles: {}, Frame Time: {:.2f} ms",
