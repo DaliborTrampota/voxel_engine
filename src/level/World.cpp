@@ -433,8 +433,8 @@ void World::render(Engine& engine, const Camera* camera, int pass) {
     //std::cout << "Rendered chunks: " << m_chunks.size() << "\n";
 }
 
-void World::updateChunk(ChunkID id) {
-    m_genPool.add([this, id] {
+void World::updateChunk(ChunkID id, bool urgent) {
+    Job job = [this, id] {
         std::unique_lock<std::mutex> lock(m_mutex);
         auto it = m_chunks.find(id);
         if (it == m_chunks.end()) {
@@ -445,9 +445,15 @@ void World::updateChunk(ChunkID id) {
             return;
 
         lock.unlock();
-        if (!chunk->generateMesh())
-            chunk->m_dirty = true;
-    });
+        chunk->m_queued = Chunk::Remesh::None;
+        // A job overtaken by an urgent one, or by the chunk's load, finds nothing to do.
+        if (chunk->m_dirty)
+            chunk->generateMesh();
+    };
+    if (urgent)
+        m_genPool.addUrgent(std::move(job));
+    else
+        m_genPool.add(std::move(job));
 }
 
 void World::setBlock(
@@ -477,7 +483,7 @@ void World::setBlock(
         if (blockID == Block::AirID)
             chunk->m_data->clearState(pos);
 
-        chunk->m_dirty = true;
+        chunk->markDirty();
         checkAndUpdateSurroundingChunks(chID, pos);
     }
 
@@ -511,7 +517,7 @@ void World::setBlock(const ChunkID& chID, const glm::ivec3& pos, MultiBlock&& mu
 
     Chunk* chunk = it->second.get();
     chunk->m_data->setMultiBlock(pos, std::move(multiBlock));
-    chunk->m_dirty = true;
+    chunk->markDirty();
     checkAndUpdateSurroundingChunks(chID, pos);
 
     // TODO onPlaced?
@@ -555,28 +561,33 @@ void World::checkAndUpdateSurroundingChunks(const ChunkID& chID, const glm::ivec
             auto it = m_chunks.find(blockChID);
             if (it != m_chunks.end()) {
                 chunk = it->second.get();
-                chunk->m_dirty = true;
+                chunk->markDirty();
             }
         }
     }
 }
 
 void World::update(float dt) {
-    // Copy dirty chunk IDs while holding lock, then schedule updates without lock
-    std::vector<ChunkID> dirtyChunks;
+    // Dirty stays set until the job starts, so a chunk with a job waiting is not queued again.
+    std::vector<std::pair<ChunkID, bool>> dirtyChunks;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         for (const ChunkID& pos : m_loadedChunks) {
             auto it = m_chunks.find(pos);
-            if (it != m_chunks.end() && it->second->m_dirty.exchange(false)) {
-                dirtyChunks.push_back(pos);
-            }
+            if (it == m_chunks.end() || !it->second->m_dirty)
+                continue;
+            Chunk& chunk = *it->second;
+            const bool urgent = chunk.m_urgent.exchange(false);
+            const Chunk::Remesh queued = chunk.m_queued;
+            if (queued == Chunk::Remesh::Urgent || (queued == Chunk::Remesh::Normal && !urgent))
+                continue;
+            chunk.m_queued = urgent ? Chunk::Remesh::Urgent : Chunk::Remesh::Normal;
+            dirtyChunks.push_back({pos, urgent});
         }
     }
 
-    // Schedule updates without lock
-    for (const ChunkID& id : dirtyChunks) {
-        updateChunk(id);
+    for (const auto& [id, urgent] : dirtyChunks) {
+        updateChunk(id, urgent);
     }
 }
 

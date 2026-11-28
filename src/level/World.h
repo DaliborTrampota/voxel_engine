@@ -48,6 +48,20 @@ namespace engine {
         World(std::unique_ptr<ITerrainGenerator> gen, glm::ivec3 chunkDims, uint32_t genThreads = 8);
         ~World();
 
+        /// @brief While alive, chunks this thread marks dirty are remeshed ahead of other queued work.
+        class UrgentEdits {
+          public:
+            UrgentEdits() { ++t_depth; }
+            ~UrgentEdits() { --t_depth; }
+            UrgentEdits(const UrgentEdits&) = delete;
+            UrgentEdits& operator=(const UrgentEdits&) = delete;
+
+            static bool active() { return t_depth > 0; }
+
+          private:
+            inline static thread_local int t_depth = 0;
+        };
+
         /// @brief Get the chunk dimensions for this world.
         /// @return The dimensions of chunks in this world.
         glm::ivec3 chunkDims() const { return m_chunkDims; }
@@ -229,7 +243,7 @@ namespace engine {
         friend class Chunk;
 
       private:
-        void updateChunk(ChunkID id);
+        void updateChunk(ChunkID id, bool urgent);
         mutable std::mutex m_mutex;
     };
 

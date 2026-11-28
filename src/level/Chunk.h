@@ -72,6 +72,8 @@ namespace engine {
         /// @note This function is thread-safe.
         bool generateMesh();
 
+        /// @brief Marks the mesh stale; inside a World::UrgentEdits scope its remesh jumps the queue.
+        void markDirty();
 
         const Block* getBlock(glm::ivec3 pos, BlockState** state = nullptr);
         void setBlock(const glm::ivec3& pos, BlockID block);
@@ -109,6 +111,11 @@ namespace engine {
         ChunkID m_coords;
         std::unique_ptr<IChunkData> m_data;
         std::atomic_bool m_dirty{false};
+        std::atomic_bool m_urgent{false};
+
+        enum class Remesh : uint8_t { None, Normal, Urgent };
+        /// @brief Lane of the latest remesh job not yet started, so World::update queues each chunk once.
+        std::atomic<Remesh> m_queued{Remesh::None};
 
         struct GeometryState {
             glm::vec3 axis;

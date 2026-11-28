@@ -114,6 +114,12 @@ bool Chunk::generateMesh() {
     return true;
 }
 
+void Chunk::markDirty() {
+    if (World::UrgentEdits::active())
+        m_urgent = true;
+    m_dirty = true;
+}
+
 const Block* Chunk::getBlock(glm::ivec3 pos, BlockState** state) {
     BlockID blockID = !m_data->populated
                           ? m_world->m_generator->voxelAt(pos + m_coords * m_data->dims)
@@ -137,7 +143,7 @@ void Chunk::setBlock(const glm::ivec3& pos, BlockID block) {
 
     blocks.get(block)->onPlaced(BlockSetContext{.chunk = this, .position = pos, .state = nullptr});
     m_world->afterBlockSet(position() + pos, block, nullptr);
-    m_dirty = true;
+    markDirty();
 }
 
 void Chunk::setBlock(const glm::ivec3& pos, BlockID block, BlockState state) {
@@ -156,7 +162,7 @@ void Chunk::setBlock(const glm::ivec3& pos, BlockID block, BlockState state) {
     BlockState* setState = m_data->getState(pos);
     blocks.get(block)->onPlaced(BlockSetContext{.chunk = this, .position = pos, .state = setState});
     m_world->afterBlockSet(position() + pos, block, setState);
-    m_dirty = true;
+    markDirty();
 }
 
 void Chunk::setBlock(const glm::ivec3& pos, MultiBlock&& multiBlock) {
@@ -164,7 +170,7 @@ void Chunk::setBlock(const glm::ivec3& pos, MultiBlock&& multiBlock) {
 
     // TODO onPlaced?
     m_world->afterBlockSet(position() + pos, Block::MultiblockID, nullptr);
-    m_dirty = true;
+    markDirty();
 }
 
 void Chunk::uploadVertices(const LayerPools& pools) {
