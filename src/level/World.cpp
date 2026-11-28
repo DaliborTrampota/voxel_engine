@@ -567,7 +567,7 @@ void World::checkAndUpdateSurroundingChunks(const ChunkID& chID, const glm::ivec
 }
 
 void World::update(float dt) {
-    // Dirty stays set until the job starts, so a chunk with a job waiting is not queued again.
+    // Dirty and urgent stay set until a build starts; m_queued keeps a waiting chunk from being queued again.
     std::vector<std::pair<ChunkID, bool>> dirtyChunks;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -576,7 +576,7 @@ void World::update(float dt) {
             if (it == m_chunks.end() || !it->second->m_dirty)
                 continue;
             Chunk& chunk = *it->second;
-            const bool urgent = chunk.m_urgent.exchange(false);
+            const bool urgent = chunk.m_urgent.load();
             const Chunk::Remesh queued = chunk.m_queued;
             if (queued == Chunk::Remesh::Urgent || (queued == Chunk::Remesh::Normal && !urgent))
                 continue;

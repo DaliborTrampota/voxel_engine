@@ -51,6 +51,7 @@ bool Chunk::generateMesh() {
         return false;
 
     m_dirty = false;
+    m_urgent = false;
 
     {
         std::lock_guard lock(m_backMutex);
