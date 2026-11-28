@@ -163,6 +163,7 @@ namespace engine {
 
         /// @brief Gives blocks of `layer` their own vertex pool, drawn each frame by the passes in `passMask`.
         /// Call on the render thread; Opaque and Transparent are registered by the constructor.
+        /// @note Must be called before any chunks are created.
         void registerRenderLayer(
             Layer layer,
             RenderPass::ID passMask,

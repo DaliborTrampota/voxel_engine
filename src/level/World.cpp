@@ -65,6 +65,9 @@ void World::registerRenderLayer(
         layer < Layers::Max && !m_renderLayers[layer].pool &&
         "layer out of range or already registered"
     );
+    assert(m_chunks.empty() && "registerRenderLayer must be called before any chunks are created");
+
+
     RenderLayer& renderLayer = m_renderLayers[layer];
     renderLayer.pool = std::make_unique<gl::VertexPool<Vertex>>(capacity);
     renderLayer.batch = std::make_unique<gl::IndirectBuffer>();
