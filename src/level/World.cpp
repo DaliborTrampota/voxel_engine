@@ -465,7 +465,7 @@ void World::updateChunk(ChunkID id, bool urgent) {
         if (it == m_chunks.end()) {
             return;
         }
-        Chunk* chunk = it->second.get();
+        std::shared_ptr<Chunk> chunk = it->second;
         if (!chunk)
             return;
 
