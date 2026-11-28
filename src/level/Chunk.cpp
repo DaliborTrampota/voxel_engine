@@ -20,6 +20,7 @@
 #include "block/VariantBlock.h"
 #include "block/Vertex.h"
 #include "data/RegistryManager.h"
+#include "utility/CoordUtils.h"
 #include "utility/Rotation.h"
 
 
@@ -106,6 +107,8 @@ bool Chunk::generateMesh() {
             }
         }
     }
+
+    m_meshNeighbours.fill(nullptr);
 
     m_generated = true;
     m_meshReady = true;
@@ -227,14 +230,32 @@ std::string ChunkID::toString() const {
     return std::to_string(x) + "_" + std::to_string(y) + "_" + std::to_string(z);
 }
 
+const Chunk* Chunk::meshNeighbour(const ChunkID& id) {
+    glm::ivec3 offset = glm::ivec3(id) - glm::ivec3(m_coords);
+    if (offset == glm::ivec3(0))
+        return this;
+    if (glm::any(glm::greaterThan(glm::abs(offset), glm::ivec3(1))))
+        return nullptr;
+
+    glm::ivec3 slot = offset + 1;
+    auto& neighbour = m_meshNeighbours[slot.x + slot.y * 3 + slot.z * 9];
+    if (!neighbour)  // Missing neighbours are re-queried so a chunk loaded mid-build is picked up
+        neighbour = m_world->getChunk(id);
+    return neighbour.get();
+}
+
 void Chunk::generateMeshForGeometry(const MeshGenContext& ctx) {
     for (auto f : ctx.geometry->faces()) {
         if (glm::abs(ctx.geometryState.angle) > std::numeric_limits<float>::epsilon() * 2) {
             f.rotate(ctx.geometryState.axis, ctx.geometryState.angle);
         }
 
-        if (f.cull && !m_world->canSeeFace(*ctx.block, ctx.worldPos, f.cullDir))
-            continue;
+        if (f.cull) {
+            glm::ivec3 neighbourPos = ctx.worldPos + f.cullDir;
+            ChunkID neighbourID = extractChunkCoords(neighbourPos, m_data->dims);
+            if (!m_world->canSeeFace(*ctx.block, meshNeighbour(neighbourID), neighbourPos))
+                continue;
+        }
 
         f.translate(ctx.posInChunk);
 

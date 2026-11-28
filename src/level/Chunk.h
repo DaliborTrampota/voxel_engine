@@ -132,6 +132,7 @@ namespace engine {
         };
 
         GeometryState calculateGeometryState(const Block* block, const BlockState* state) const;
+        const Chunk* meshNeighbour(const ChunkID& id);
         void generateMeshForGeometry(const MeshGenContext& ctx);
 
         void generateMeshForBlock(
@@ -160,6 +161,9 @@ namespace engine {
         std::atomic_bool m_generatingMesh{false};
         std::atomic_bool m_meshReady{false};
         std::mutex m_backMutex;
+
+        /// @brief 3x3x3 neighbour chunks resolved once per mesh build, so face culling avoids World's lock.
+        std::array<std::shared_ptr<const Chunk>, 27> m_meshNeighbours;
 
         friend class World;
     };

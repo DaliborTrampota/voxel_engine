@@ -234,10 +234,12 @@ namespace engine {
 
         /// @brief Checks if the face of current block facing given direction can be seen and thus should be rendered.
         /// @param curBlock The current block.
-        /// @param pos The position of the current block.
-        /// @param dir The direction from which the face is being checked.
+        /// @param neighbourChunk The chunk containing the neighbouring block, or nullptr if not loaded.
+        /// @param neighbourPos The neighbouring block's position local to neighbourChunk.
         /// @return true if the face can be seen (face should be rendered), false otherwise.
-        bool canSeeFace(const Block& curBlock, glm::vec3 pos, glm::ivec3 dir) const;
+        bool canSeeFace(
+            const Block& curBlock, const Chunk* neighbourChunk, const glm::ivec3& neighbourPos
+        ) const;
 
 
         friend class Chunk;

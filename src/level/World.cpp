@@ -290,15 +290,14 @@ BlockID World::getBlockID(glm::vec3 pos, bool fallbackToGenerator, BlockState** 
     return chunk->second->m_data->getBlock(pos);
 }
 
-bool World::canSeeFace(const Block& curBlock, glm::vec3 pos, glm::ivec3 dir) const {
-    glm::vec3 neighborPos = pos + glm::vec3(dir);
-    ChunkID chunkCoords = engine::extractChunkCoords(neighborPos, m_chunkDims);
-
-    std::shared_ptr<const Chunk> chunk = getChunk(chunkCoords);
-    if (!chunk)  // Chunk not generated
+bool World::canSeeFace(
+    const Block& curBlock, const Chunk* neighbourChunk, const glm::ivec3& neighbourPos
+) const {
+    if (!neighbourChunk)  // Chunk not generated
         return false;
 
-    const Block* block = RegistryManager::Blocks().get(chunk->m_data->getBlock(neighborPos));
+    const Block* block =
+        RegistryManager::Blocks().get(neighbourChunk->m_data->getBlock(neighbourPos));
     if (block->getID() == 0)
         return true;
 
