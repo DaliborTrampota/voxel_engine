@@ -38,6 +38,12 @@ namespace engine {
         constexpr Layer Max = 8;
     }  // namespace Layers
 
+    namespace UniformBindings {
+        constexpr uint16_t LightSpaceMatrices = 0;
+        /// @brief First binding index a game may use for custom uniforms.
+        constexpr uint16_t FirstCustom = 4;
+    }  // namespace UniformBindings
+
 
 }  // namespace engine
 
