@@ -97,8 +97,6 @@ namespace engine {
         glm::mat4 modelMatrix() const;
         const gl::PoolAllocation& alloc(Layer layer) const { return m_renderLayers[layer].allocation; }
 
-        Neighbours getNeighbouringBlocks(glm::ivec3 pos) const;
-
         /// @section Events
         // TODO probably remove this
         virtual void afterGenerated() {}
@@ -135,7 +133,10 @@ namespace engine {
         };
 
         GeometryState calculateGeometryState(const Block* block, const BlockState* state) const;
-        const Chunk* meshNeighbour(const ChunkID& id);
+        /// @brief Mesh-build only: the chunk if loaded and populated, else nullptr.
+        const Chunk* cachedNeighbour(const ChunkID& id) const;
+        /// @brief Mesh-build only: reads through the neighbour cache, InvalidBlockID where a chunk is missing.
+        Neighbours getNeighbouringBlocks(glm::ivec3 pos) const;
         void generateMeshForGeometry(const MeshGenContext& ctx);
 
         void generateMeshForBlock(
@@ -167,8 +168,9 @@ namespace engine {
         std::atomic_bool m_meshReady{false};
         std::mutex m_backMutex;
 
-        /// @brief 3x3x3 neighbour chunks resolved once per mesh build, so face culling avoids World's lock.
-        std::array<std::shared_ptr<const Chunk>, 27> m_meshNeighbours;
+        /// @brief 3x3x3 neighbours resolved at most once per mesh build, absent ones included.
+        mutable std::array<std::shared_ptr<const Chunk>, 27> m_neighbourCache;
+        mutable uint32_t m_neighbourCacheResolved = 0;
 
         friend class World;
     };

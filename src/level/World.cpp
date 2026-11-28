@@ -93,7 +93,7 @@ std::future<void> World::loadChunks(const glm::ivec3& from, const glm::ivec3& to
     std::unordered_set<ChunkID> created;
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::lock_guard lock(m_mutex);
 
         if (unloadRest) {
             for (auto it = m_loadedChunks.begin(); it != m_loadedChunks.end();) {
@@ -141,7 +141,7 @@ std::future<void> World::loadChunks(const glm::ivec3& from, const glm::ivec3& to
                                 ensurePopulated(neighbour);
                         chunk->generateMesh();
 
-                        std::lock_guard<std::mutex> lock(m_mutex);
+                        std::lock_guard lock(m_mutex);
                         if (m_chunks.find(id) != m_chunks.end()) {
                             m_loadedChunks.insert(id);
                         }
@@ -182,7 +182,7 @@ void World::unloadChunks(const glm::ivec3& from, const glm::ivec3& to) {
     std::vector<std::shared_ptr<const Chunk>> unloadEvents;
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::lock_guard lock(m_mutex);
         for (int x = from.x; x <= to.x; ++x) {
             for (int y = from.y; y <= to.y; ++y) {
                 for (int z = from.z; z <= to.z; ++z) {
@@ -215,7 +215,7 @@ void World::unloadAllChunks(const std::vector<ChunkID>& except) {
     std::vector<std::shared_ptr<const Chunk>> unloadEvents;
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::lock_guard lock(m_mutex);
         if (except.empty()) {
             for (auto& id : m_loadedChunks) {
                 auto it = m_chunks.find(id);
@@ -251,13 +251,13 @@ void World::unloadAllChunks(const std::vector<ChunkID>& except) {
 }
 
 std::vector<ChunkID> World::loadedChunks() const {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::shared_lock lock(m_mutex);
     return {m_loadedChunks.begin(), m_loadedChunks.end()};
 }
 
 void World::unloadChunksFromMemory(const std::vector<ChunkID>& ids) {
     m_genPool.pause();
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::lock_guard lock(m_mutex);
     for (const ChunkID& id : ids) {
         auto it = m_chunks.find(id);
         if (it != m_chunks.end()) {
@@ -269,7 +269,7 @@ void World::unloadChunksFromMemory(const std::vector<ChunkID>& ids) {
 }
 
 std::shared_ptr<Chunk> World::getChunk(const ChunkID& id) {
-    std::unique_lock<std::mutex> lock(m_mutex);
+    std::shared_lock lock(m_mutex);
     auto it = m_chunks.find(id);
     if (it == m_chunks.end()) {
         return nullptr;
@@ -278,7 +278,7 @@ std::shared_ptr<Chunk> World::getChunk(const ChunkID& id) {
 }
 
 std::shared_ptr<const Chunk> World::getChunk(const ChunkID& id) const {
-    std::unique_lock<std::mutex> lock(m_mutex);
+    std::shared_lock lock(m_mutex);
     auto it = m_chunks.find(id);
     if (it == m_chunks.end()) {
         return nullptr;
@@ -289,36 +289,29 @@ std::shared_ptr<const Chunk> World::getChunk(const ChunkID& id) const {
 BlockID World::getBlockID(
     const ChunkID& chID, const glm::ivec3& pos, bool fallbackToGenerator, BlockState** state
 ) {
-    auto chunk = m_chunks.find(chID);
-    if (chunk == m_chunks.end() || !chunk->second->populated()) {
-        if (fallbackToGenerator)
-            return m_generator->voxelAt(pos + chID * m_chunkDims);
-        return InvalidBlockID;
+    {
+        std::shared_lock lock(m_mutex);
+        auto chunk = m_chunks.find(chID);
+        if (chunk != m_chunks.end() && chunk->second->populated()) {
+            if (state)
+                return chunk->second->m_data->getBlockAndState(pos, *state);
+            return chunk->second->m_data->getBlock(pos);
+        }
     }
-    if (state) {
-        return chunk->second->m_data->getBlockAndState(pos, *state);
-    }
-    return chunk->second->m_data->getBlock(pos);
+    if (fallbackToGenerator)
+        return m_generator->voxelAt(pos + chID * m_chunkDims);
+    return InvalidBlockID;
 }
 
 BlockID World::getBlockID(glm::vec3 pos, bool fallbackToGenerator, BlockState** state) {
     ChunkID chID = extractChunkCoords(pos, m_chunkDims);
-    auto chunk = m_chunks.find(chID);
-    if (chunk == m_chunks.end() || !chunk->second->populated()) {
-        if (fallbackToGenerator)
-            return m_generator->voxelAt(glm::ivec3(pos) + chID * m_chunkDims);
-        return InvalidBlockID;
-    }
-    if (state) {
-        return chunk->second->m_data->getBlockAndState(pos, *state);
-    }
-    return chunk->second->m_data->getBlock(pos);
+    return getBlockID(chID, glm::ivec3(pos), fallbackToGenerator, state);
 }
 
 bool World::canSeeFace(
     const Block& curBlock, const Chunk* neighbourChunk, const glm::ivec3& neighbourPos
 ) const {
-    if (!neighbourChunk)  // Chunk not generated
+    if (!neighbourChunk)  // Missing or not yet populated
         return false;
 
     const Block* block =
@@ -362,7 +355,7 @@ void World::render(Engine& engine, const Camera* camera, int pass) {
     // Copy chunk pointers while holding lock, then render without lock
     std::vector<std::shared_ptr<Chunk>> chunksToRender;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::shared_lock lock(m_mutex);
         chunksToRender.reserve(m_loadedChunks.size());
         for (const ChunkID& pos : m_loadedChunks) {
             auto it = m_chunks.find(pos);
@@ -460,7 +453,7 @@ void World::render(Engine& engine, const Camera* camera, int pass) {
 
 void World::updateChunk(ChunkID id, bool urgent) {
     Job job = [this, id] {
-        std::unique_lock<std::mutex> lock(m_mutex);
+        std::shared_lock lock(m_mutex);
         auto it = m_chunks.find(id);
         if (it == m_chunks.end()) {
             return;
@@ -488,7 +481,7 @@ void World::setBlock(
     std::optional<BlockState> oldState = std::nullopt;
     BlockID oldBlock = Block::AirID;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::lock_guard lock(m_mutex);
         auto it = m_chunks.find(chID);
         if (it == m_chunks.end())
             return;
@@ -535,18 +528,20 @@ void World::setBlock(glm::ivec3 pos, BlockID blockID, std::optional<BlockState> 
 }
 
 void World::setBlock(const ChunkID& chID, const glm::ivec3& pos, MultiBlock&& multiBlock) {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    auto it = m_chunks.find(chID);
-    if (it == m_chunks.end())
-        return;
+    {
+        std::lock_guard lock(m_mutex);
+        auto it = m_chunks.find(chID);
+        if (it == m_chunks.end())
+            return;
 
-    Chunk* chunk = it->second.get();
-    chunk->m_data->setMultiBlock(pos, std::move(multiBlock));
-    chunk->markDirty();
-    checkAndUpdateSurroundingChunks(chID, pos);
+        Chunk* chunk = it->second.get();
+        chunk->m_data->setMultiBlock(pos, std::move(multiBlock));
+        chunk->markDirty();
+        checkAndUpdateSurroundingChunks(chID, pos);
+    }
 
     // TODO onPlaced?
-    afterBlockSet(chunk->position() + pos, Block::MultiblockID, nullptr);
+    afterBlockSet(chID * m_chunkDims + pos, Block::MultiblockID, nullptr);
 }
 
 void World::setBlock(glm::ivec3 pos, MultiBlock&& multiBlock) {
@@ -555,7 +550,7 @@ void World::setBlock(glm::ivec3 pos, MultiBlock&& multiBlock) {
 }
 
 MultiBlock* World::getMultiBlock(const ChunkID& chID, const glm::ivec3& pos) {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::shared_lock lock(m_mutex);
     auto it = m_chunks.find(chID);
     if (it == m_chunks.end())
         return nullptr;
@@ -596,10 +591,11 @@ void World::update(float dt) {
     // Dirty and urgent stay set until a build starts; m_queued keeps a waiting chunk from being queued again.
     std::vector<std::pair<ChunkID, bool>> dirtyChunks;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::shared_lock lock(m_mutex);
         for (const ChunkID& pos : m_loadedChunks) {
             auto it = m_chunks.find(pos);
-            if (it == m_chunks.end() || !it->second->generated())
+            // A chunk mid-build is picked up next frame, once its dirty bit outlives the build.
+            if (it == m_chunks.end() || !it->second->generated() || it->second->m_generatingMesh)
                 continue;
             Chunk& chunk = *it->second;
             const uint8_t dirty = chunk.m_dirty;

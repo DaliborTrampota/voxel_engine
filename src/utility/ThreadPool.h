@@ -86,9 +86,20 @@ class ThreadPool {
         m_threads.clear();
     }
 
-    void resume() { m_pause = false; }
+    /// @brief Lets workers take queued jobs again after pause().
+    void resume() {
+        {
+            std::unique_lock lock(m_mutex);
+            m_pause = false;
+        }
+        m_cv.notify_all();
+    }
 
-    void pause() { m_pause = true; }
+    /// @brief Workers finish their current job but take no new ones until resume().
+    void pause() {
+        std::unique_lock lock(m_mutex);
+        m_pause = true;
+    }
 
   private:
     void loop() {
@@ -100,7 +111,7 @@ class ThreadPool {
             {
                 std::unique_lock lock(m_mutex);
                 m_cv.wait(lock, [this] {
-                    return !m_urgentJobs.empty() || !m_jobs.empty() || m_terminate || m_pause;
+                    return m_terminate || (!m_pause && (!m_urgentJobs.empty() || !m_jobs.empty()));
                 });
 
                 if (m_terminate) {
@@ -108,10 +119,6 @@ class ThreadPool {
                 }
 
                 std::queue<Job>& jobs = m_urgentJobs.empty() ? m_jobs : m_urgentJobs;
-                if (jobs.empty()) {
-                    continue;
-                }
-
                 job = std::move(jobs.front());
                 jobs.pop();
             }
