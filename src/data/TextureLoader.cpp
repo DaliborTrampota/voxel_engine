@@ -34,6 +34,10 @@ void TextureLoader::loadArray2D(
             }
 
             gl::ImageData data(entry.path().string().c_str(), gl::ColorSpace::sRGB);
+            if (!data.isValid()) {
+                printf("Failed to load image: %s\n", data.error().c_str());
+                continue;
+            }
             width = std::max(width, data.width);
             height = std::max(height, data.height);
             images.emplace_back(std::move(data));
