@@ -84,7 +84,8 @@ namespace engine {
         gl::CubeMapArray& setPointLightSource(PointLightManager* pointLightManager, Camera* camera);
         /// @brief Pass nullptr to fall back to AmbientLight defaults
         void setAmbientLight(const AmbientLight* ambientLight);
-        /// @brief Uniform set on every material before it renders; keeps its value until set again.
+        /// @brief Uniform set on every material drawn through submitRender; keeps its value until set again.
+        /// Full-screen passes that bind their own shader don't receive it.
         /// Arrays upload from element 0; elements past the shader's array size are ignored.
         void setGlobalUniform(const std::string& name, int value) { m_globalUniforms[name] = value; }
         void setGlobalUniform(const std::string& name, float value) { m_globalUniforms[name] = value; }
