@@ -45,19 +45,31 @@ World::World(std::unique_ptr<ITerrainGenerator> gen, glm::ivec3 chunkDims, uint3
     m_material.use();
     m_material.setShadowSupport(true);
     m_material.setTexture(0, TextureManager::Get().blockTextures(), "blockTextures");
-    registerRenderLayer(Layers::Opaque, RenderPass::Scene | RenderPass::DirectionalShadow);
-    registerRenderLayer(Layers::Transparent, RenderPass::SceneTransparent | RenderPass::DirectionalShadow);
+    registerRenderLayer(
+        Layers::Opaque, RenderPass::Scene | RenderPass::DirectionalShadow, LayerOcclusion::Occludes
+    );
+    registerRenderLayer(
+        Layers::Transparent,
+        RenderPass::SceneTransparent | RenderPass::DirectionalShadow,
+        LayerOcclusion::SeeThrough
+    );
     printf("World created\n");
 
     m_generator->setWorld(this);
 }
 
-void World::registerRenderLayer(Layer layer, RenderPass::ID passMask, uint32_t capacity) {
-    assert(layer < Layers::Max && !m_renderLayers[layer].pool && "layer out of range or already registered");
+void World::registerRenderLayer(
+    Layer layer, RenderPass::ID passMask, LayerOcclusion occlusion, uint32_t capacity
+) {
+    assert(
+        layer < Layers::Max && !m_renderLayers[layer].pool &&
+        "layer out of range or already registered"
+    );
     RenderLayer& renderLayer = m_renderLayers[layer];
     renderLayer.pool = std::make_unique<gl::VertexPool<Vertex>>(capacity);
     renderLayer.batch = std::make_unique<gl::IndirectBuffer>();
     renderLayer.passMask = passMask;
+    renderLayer.occlusion = occlusion;
     m_layerPools[layer] = renderLayer.pool.get();
 }
 
@@ -302,19 +314,10 @@ bool World::canSeeFace(const Block& curBlock, glm::vec3 pos, glm::ivec3 dir) con
     if (sameBlock)
         return false;
 
-    switch (curBlock.layer()) {
-        case Layers::Opaque:
-            // Render opaque faces when touching transparent/translucent block
-            return block->layer() != Layers::Opaque;
-        case Layers::Transparent:
-            // Render faces when touching different transparent blocks
-            return !sameBlock && block->layer() != Layers::Opaque;
-        // case Layers::Translucent:
-        //     // Render translucent faces when touching different blocks (always render to show depth effect)
-        //     return !sameBlock;
-        case Layers::Any: return block->isSolid() && curBlock.isSolid();
-        default: return false;
-    }
+    if (curBlock.layer() == Layers::Any)
+        return block->isSolid() && curBlock.isSolid();
+
+    return m_renderLayers[block->layer()].occlusion == LayerOcclusion::SeeThrough;
 }
 
 void World::render(Engine& engine, const Camera* camera, int pass) {

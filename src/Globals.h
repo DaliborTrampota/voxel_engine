@@ -19,6 +19,10 @@ namespace engine {
     using TexID = unsigned int;
     using BlockID = uint32_t;
     using Layer = uint8_t;
+    enum class LayerOcclusion {
+        Occludes,
+        SeeThrough
+    };
 
     struct ChunkID;
 

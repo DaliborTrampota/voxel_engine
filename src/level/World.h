@@ -163,7 +163,12 @@ namespace engine {
 
         /// @brief Gives blocks of `layer` their own vertex pool, drawn each frame by the passes in `passMask`.
         /// Call on the render thread; Opaque and Transparent are registered by the constructor.
-        void registerRenderLayer(Layer layer, RenderPass::ID passMask, uint32_t capacity = m_poolCapacity);
+        void registerRenderLayer(
+            Layer layer,
+            RenderPass::ID passMask,
+            LayerOcclusion occlusion,
+            uint32_t capacity = m_poolCapacity
+        );
 
         virtual void render(Engine& engine, const Camera* camera, int pass = 0) override;
         virtual void update(float dt) override;
@@ -189,6 +194,7 @@ namespace engine {
             std::unique_ptr<gl::VertexPool<Vertex>> pool;
             std::unique_ptr<gl::IndirectBuffer> batch;
             RenderPass::ID passMask = 0;
+            LayerOcclusion occlusion = LayerOcclusion::SeeThrough;
         };
         std::array<RenderLayer, Layers::Max> m_renderLayers;
         Chunk::LayerPools m_layerPools{};
