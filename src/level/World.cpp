@@ -46,7 +46,9 @@ World::World(std::unique_ptr<ITerrainGenerator> gen, glm::ivec3 chunkDims, uint3
     m_material.setShadowSupport(true);
     m_material.setTexture(0, TextureManager::Get().blockTextures(), "blockTextures");
     registerRenderLayer(
-        Layers::Opaque, RenderPass::Scene | RenderPass::DirectionalShadow, LayerOcclusion::Occludes
+        Layers::Opaque,
+        RenderPass::Scene | RenderPass::DirectionalShadow | RenderPass::PointLightShadow,
+        LayerOcclusion::Occludes
     );
     registerRenderLayer(
         Layers::Transparent,
@@ -71,6 +73,8 @@ void World::registerRenderLayer(
     RenderLayer& renderLayer = m_renderLayers[layer];
     renderLayer.pool = std::make_unique<gl::VertexPool<Vertex>>(capacity);
     renderLayer.batch = std::make_unique<gl::IndirectBuffer>();
+    if (passMask & RenderPass::PointLightShadow)
+        renderLayer.lightBatch = std::make_unique<gl::IndirectBuffer>();
     renderLayer.passMask = passMask;
     renderLayer.occlusion = occlusion;
     m_layerPools[layer] = renderLayer.pool.get();
@@ -346,24 +350,30 @@ void World::render(Engine& engine, const Camera* camera, int pass) {
 
     std::array<Plane, 6> frustum = camera->getFrustum();
 
-    for (RenderLayer& layer : m_renderLayers)
+    for (RenderLayer& layer : m_renderLayers) {
         if (layer.batch)
             layer.batch->begin();
-    m_omniShadowBuffer.begin();
+        if (layer.lightBatch)
+            layer.lightBatch->begin();
+    }
     for (const auto& chunk : chunksToRender) {
-        if (!chunk->alloc(Layers::Opaque).isValid())
-            continue;
         AABB chunkAABB{
             .min = glm::vec3(chunk->id() * m_chunkDims),
             .max = glm::vec3((chunk->id() + 1) * m_chunkDims)
         };
-        for (int i = 0; i < m_pointLightManager.shadowLightCount(); i++) {
+        bool inLight = false;
+        for (uint32_t i = 0; i < m_pointLightManager.shadowLightCount() && !inLight; i++) {
             const PointLight& light = m_pointLightManager.lights()[i];
-            Sphere lightSphere(light.position, light.radius);
-            if (chunkAABB.intersects(lightSphere)) {
-                m_omniShadowBuffer.add(chunk->alloc(Layers::Opaque), chunk->modelMatrix());
-                break;
-            }
+            inLight = chunkAABB.intersects(Sphere(light.position, light.radius));
+        }
+        if (!inLight)
+            continue;
+
+        glm::mat4 model = chunk->modelMatrix();
+        for (size_t layer = 0; layer < m_renderLayers.size(); ++layer) {
+            const gl::PoolAllocation& alloc = chunk->alloc(static_cast<Layer>(layer));
+            if (m_renderLayers[layer].lightBatch && alloc.isValid())
+                m_renderLayers[layer].lightBatch->add(alloc, model);
         }
     }
 
@@ -402,21 +412,22 @@ void World::render(Engine& engine, const Camera* camera, int pass) {
                 .batch = layer.batch.get(),
                 .material = &m_material,
                 .camera = camera,
-                .passMask = layer.passMask
+                .passMask = static_cast<RenderPass::ID>(layer.passMask & ~RenderPass::PointLightShadow)
+            }
+        );
+        if (!layer.lightBatch)
+            continue;
+        layer.lightBatch->upload();
+        engine.submitRender(
+            IndirectRenderContext{
+                .pool = layer.pool.get(),
+                .batch = layer.lightBatch.get(),
+                .material = &m_material,
+                .camera = camera,
+                .passMask = RenderPass::PointLightShadow
             }
         );
     }
-    m_omniShadowBuffer.upload();
-
-    IndirectRenderContext ctxOmniShadows{
-        .pool = m_layerPools[Layers::Opaque],
-        .batch = &m_omniShadowBuffer,
-        .material = &m_material,
-        .camera = camera,
-        .passMask = RenderPass::PointLightShadow
-    };
-
-    engine.submitRender(std::move(ctxOmniShadows));
 
     m_skybox.render(engine, camera);
     //std::cout << "Rendered chunks: " << m_chunks.size() << "\n";

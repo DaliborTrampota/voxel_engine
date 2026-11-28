@@ -194,12 +194,13 @@ namespace engine {
         struct RenderLayer {
             std::unique_ptr<gl::VertexPool<Vertex>> pool;
             std::unique_ptr<gl::IndirectBuffer> batch;
+            /// @brief Chunks within a shadow-casting point light's radius; only for layers with PointLightShadow.
+            std::unique_ptr<gl::IndirectBuffer> lightBatch;
             RenderPass::ID passMask = 0;
             LayerOcclusion occlusion = LayerOcclusion::SeeThrough;
         };
         std::array<RenderLayer, Layers::Max> m_renderLayers;
         Chunk::LayerPools m_layerPools{};
-        gl::IndirectBuffer m_omniShadowBuffer;
 
 
         Material m_material;
