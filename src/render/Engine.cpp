@@ -253,8 +253,6 @@ void Engine::configureMaterialBeforeRender(
     material->setVec3("skyAmbient", ambient.skyAmbient);
     material->setVec3("groundAmbient", ambient.groundAmbient);
     material->setVec3("ambientUp", ambient.up);
-    for (const auto& [name, value] : m_globalUniforms)
-        std::visit([&](const auto& v) { setUniform(material, name, v); }, value);
 
     if (material->supportsShadows()) {
         if (m_activeDirectionalLightSource) {

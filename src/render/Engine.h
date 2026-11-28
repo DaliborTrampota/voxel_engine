@@ -84,18 +84,6 @@ namespace engine {
         gl::CubeMapArray& setPointLightSource(PointLightManager* pointLightManager, Camera* camera);
         /// @brief Pass nullptr to fall back to AmbientLight defaults
         void setAmbientLight(const AmbientLight* ambientLight);
-        /// @brief Uniform set on every material drawn through submitRender; keeps its value until set again.
-        /// Full-screen passes that bind their own shader don't receive it.
-        /// Arrays upload from element 0; elements past the shader's array size are ignored.
-        void setGlobalUniform(const std::string& name, int value) { m_globalUniforms[name] = value; }
-        void setGlobalUniform(const std::string& name, float value) { m_globalUniforms[name] = value; }
-        void setGlobalUniform(const std::string& name, const glm::vec2& value) { m_globalUniforms[name] = value; }
-        void setGlobalUniform(const std::string& name, std::span<const float> values) {
-            m_globalUniforms[name] = std::vector<float>(values.begin(), values.end());
-        }
-        void setGlobalUniform(const std::string& name, std::span<const glm::vec2> values) {
-            m_globalUniforms[name] = std::vector<glm::vec2>(values.begin(), values.end());
-        }
 
         void clearDirectionalLightSource();
         void clearPointLightSource();
@@ -107,9 +95,6 @@ namespace engine {
         DirectionalLight* m_activeDirectionalLightSource = nullptr;
         PointLightManager* m_activePointLightManager = nullptr;
         const AmbientLight* m_ambientLight = nullptr;
-        using GlobalUniform =
-            std::variant<int, float, glm::vec2, std::vector<float>, std::vector<glm::vec2>>;
-        std::unordered_map<std::string, GlobalUniform> m_globalUniforms;
 
         RenderPassRegistry* m_passRegistry;
         ClusterBuildPass* m_clusterBuildPass = nullptr;
