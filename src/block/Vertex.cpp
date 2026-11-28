@@ -26,5 +26,6 @@ void Vertex::rotate(glm::vec3 axis, float angle) {
 }
 
 void Vertex::data(int textureID, int ao) {
-    m_data = textureID | ao << 16u;  // textureID is 0-15, ao is 16-17,
+    //        game bits | textureID  (0-15) | AO (16-17)
+    m_data = (m_data & ~0x3FFFF) | (textureID & 0xFFFFu) | (ao & 0x3u) << 16u;
 }

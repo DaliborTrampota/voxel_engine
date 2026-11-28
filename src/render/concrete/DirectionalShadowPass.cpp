@@ -17,21 +17,14 @@
 
 using namespace engine;
 
-DirectionalShadowPass::DirectionalShadowPass(
-    glm::ivec2 resolution,
-    const Camera* camera,
-    const DirectionalLight* light,
-    const glm::ivec2& shadowRes
-)
+DirectionalShadowPass::DirectionalShadowPass(glm::ivec2 resolution, const glm::ivec2& shadowRes)
     : RenderPass(resolution, RenderPass::DirectionalShadow),
       m_depthShader(
           "resources/shaders/light/SunVert.glsl",
           "resources/shaders/light/SunGeom.glsl",
           "resources/shaders/light/SunFrag.glsl",
           "SunDepthShader"
-      ),
-      m_light(light),
-      m_target(camera) {
+      ) {
     m_depthShader.mvpSupport(false);
     Material::setGlobalConstant("CascadeCount", static_cast<int>(m_cascadeSplits.size()));
     this->material = &m_depthShader;
@@ -56,6 +49,17 @@ DirectionalShadowPass::DirectionalShadowPass(
     m_cascadeShadowMaps.create(
         gl::TextureParams(gl::TextureParams::ClampToEdge, gl::TextureParams::Linear)
     );
+
+    m_depthShader.use();
+    m_depthShader.setTexture(0, TextureManager::Get().blockTextures(), "blockTextures");
+}
+
+void DirectionalShadowPass::allocateShadowMaps() {
+    if (m_allocated)
+        return;
+    m_allocated = true;
+
+    glm::ivec2 shadowRes = viewportSize.value();
     m_cascadeShadowMaps.allocate(
         {.width = shadowRes.x,
          .height = shadowRes.y,
@@ -65,16 +69,10 @@ DirectionalShadowPass::DirectionalShadowPass(
     );
     m_depthFBO.bind();
     m_depthFBO.attach(gl::FBOAttachment::Depth, &m_cascadeShadowMaps);
-
-
-    m_depthFBO.bind();
     glDrawBuffer(GL_NONE);
     glReadBuffer(GL_NONE);
     assert(m_depthFBO.checkCompleteness() == 0);
     m_depthFBO.unbind();
-
-    m_depthShader.use();
-    m_depthShader.setTexture(0, TextureManager::Get().blockTextures(), "blockTextures");
 }
 
 void DirectionalShadowPass::beforeRender(Engine& engine, uint8_t pass) {
@@ -109,8 +107,15 @@ void DirectionalShadowPass::afterRender(Engine& engine, uint8_t pass) {
     // );
 }
 
+void DirectionalShadowPass::setSource(const DirectionalLight* light, const Camera* camera) {
+    if (light)
+        allocateShadowMaps();
+    m_light = light;
+    m_target = camera;
+}
+
 bool DirectionalShadowPass::shouldRun() const {
-    return m_light->castShadows();
+    return m_light && m_target && m_light->castShadows();
 }
 
 

@@ -1,8 +1,13 @@
 #pragma once
 
 #include <memory>
+#include <span>
+#include <string>
+#include <unordered_map>
 #include <variant>
 #include <vector>
+
+#include <glm/vec2.hpp>
 
 #include "RenderContext.h"
 #include "RenderPassRegistry.h"
@@ -23,6 +28,9 @@ namespace engine {
     class DirectionalLight;
     class InputSystem;
     class PointLightManager;
+    class ClusterBuildPass;
+    class PointLightShadowPass;
+    class DirectionalShadowPass;
 
     struct RenderStats {
         uint32_t drawCalls = 0;
@@ -89,6 +97,9 @@ namespace engine {
         const AmbientLight* m_ambientLight = nullptr;
 
         RenderPassRegistry* m_passRegistry;
+        ClusterBuildPass* m_clusterBuildPass = nullptr;
+        PointLightShadowPass* m_pointShadowPass = nullptr;
+        DirectionalShadowPass* m_sunShadowPass = nullptr;
         std::vector<std::variant<RenderContext, GroupRenderContext, IndirectRenderContext>>
             m_renderQueue;
         std::unique_ptr<Window> m_window;
