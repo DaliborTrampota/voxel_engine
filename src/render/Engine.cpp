@@ -130,6 +130,8 @@ void Engine::submitRender(RenderContext&& ctx, bool immediate) {
     }
 
     for (const auto& pass : m_passRegistry->passes()) {
+        if (!pass->shouldRun())
+            continue;
         if ((ctx.passMask & pass->id()) != 0) {
             for (uint8_t subPass = 0; subPass < pass->passes(); subPass++) {
                 pass->beforeRender(*this, subPass);
@@ -147,6 +149,8 @@ void Engine::submitRender(GroupRenderContext&& ctx, bool immediate) {
     }
 
     for (const auto& pass : m_passRegistry->passes()) {
+        if (!pass->shouldRun())
+            continue;
         if ((ctx.passMask & pass->id()) != 0) {
             for (uint8_t subPass = 0; subPass < pass->passes(); subPass++) {
                 pass->beforeRender(*this, subPass);
@@ -164,6 +168,8 @@ void Engine::submitRender(IndirectRenderContext&& ctx, bool immediate) {
     }
 
     for (const auto& pass : m_passRegistry->passes()) {
+        if (!pass->shouldRun())
+            continue;
         if ((ctx.passMask & pass->id()) != 0) {
             for (uint8_t subPass = 0; subPass < pass->passes(); subPass++) {
                 pass->beforeRender(*this, subPass);
