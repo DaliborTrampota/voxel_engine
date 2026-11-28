@@ -49,6 +49,17 @@ DirectionalShadowPass::DirectionalShadowPass(glm::ivec2 resolution, const glm::i
     m_cascadeShadowMaps.create(
         gl::TextureParams(gl::TextureParams::ClampToEdge, gl::TextureParams::Linear)
     );
+
+    m_depthShader.use();
+    m_depthShader.setTexture(0, TextureManager::Get().blockTextures(), "blockTextures");
+}
+
+void DirectionalShadowPass::allocateShadowMaps() {
+    if (m_allocated)
+        return;
+    m_allocated = true;
+
+    glm::ivec2 shadowRes = viewportSize.value();
     m_cascadeShadowMaps.allocate(
         {.width = shadowRes.x,
          .height = shadowRes.y,
@@ -58,16 +69,10 @@ DirectionalShadowPass::DirectionalShadowPass(glm::ivec2 resolution, const glm::i
     );
     m_depthFBO.bind();
     m_depthFBO.attach(gl::FBOAttachment::Depth, &m_cascadeShadowMaps);
-
-
-    m_depthFBO.bind();
     glDrawBuffer(GL_NONE);
     glReadBuffer(GL_NONE);
     assert(m_depthFBO.checkCompleteness() == 0);
     m_depthFBO.unbind();
-
-    m_depthShader.use();
-    m_depthShader.setTexture(0, TextureManager::Get().blockTextures(), "blockTextures");
 }
 
 void DirectionalShadowPass::beforeRender(Engine& engine, uint8_t pass) {
@@ -103,6 +108,8 @@ void DirectionalShadowPass::afterRender(Engine& engine, uint8_t pass) {
 }
 
 void DirectionalShadowPass::setSource(const DirectionalLight* light, const Camera* camera) {
+    if (light)
+        allocateShadowMaps();
     m_light = light;
     m_target = camera;
 }

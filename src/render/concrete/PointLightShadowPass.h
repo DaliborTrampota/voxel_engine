@@ -18,7 +18,7 @@ namespace engine {
             glm::ivec2 resolution, const glm::ivec2& shadowRes, uint8_t maxShadowLights
         );
 
-        /// @brief Pass nullptr to stop drawing shadows; the cube maps stay allocated.
+        /// @brief Allocates the cube maps on the first non-null manager; nullptr stops drawing but keeps them.
         void setManager(PointLightManager* pointLightManager);
 
         void beforeRender(Engine& engine, uint8_t pass) override;
@@ -35,5 +35,8 @@ namespace engine {
         Material m_material;
         PointLightManager* m_pointLightManager = nullptr;
         uint8_t m_maxShadowLights;
+        bool m_allocated = false;
+
+        void allocateShadowMaps();
     };
 }  // namespace engine

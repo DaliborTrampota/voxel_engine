@@ -19,7 +19,7 @@ namespace engine {
       public:
         DirectionalShadowPass(glm::ivec2 resolution, const glm::ivec2& shadowRes);
 
-        /// @brief Pass nullptr to stop drawing the cascades; the shadow maps stay allocated.
+        /// @brief Allocates the shadow maps on the first non-null light; nullptr stops drawing but keeps them.
         void setSource(const DirectionalLight* light, const Camera* camera);
 
         void beforeRender(Engine& engine, uint8_t pass) override;
@@ -45,6 +45,7 @@ namespace engine {
 
         const DirectionalLight* m_light = nullptr;
         const Camera* m_target = nullptr;
+        bool m_allocated = false;
 
         std::vector<Cascade> m_cascadeSplits = {
             Cascade{16.0f, glm::mat4(1)},
@@ -54,6 +55,7 @@ namespace engine {
         };
 
 
+        void allocateShadowMaps();
         void calculateLightSpaceMatrices();
     };
 }  // namespace engine

@@ -30,12 +30,15 @@ PointLightShadowPass::PointLightShadowPass(
     viewportSize = shadowRes;
 
     m_shadowMaps.create(gl::TextureParams::Depth());
-    m_shadowMaps.allocate(
-        gl::TextureStorage::FBODepth(
-            shadowRes.x, shadowRes.y, m_maxShadowLights
-        )
-    );
-    // m_shadowFBO.setDrawBuffers({});
+}
+
+void PointLightShadowPass::allocateShadowMaps() {
+    if (m_allocated)
+        return;
+    m_allocated = true;
+
+    glm::ivec2 shadowRes = viewportSize.value();
+    m_shadowMaps.allocate(gl::TextureStorage::FBODepth(shadowRes.x, shadowRes.y, m_maxShadowLights));
     m_shadowFBO.bind();
     m_shadowFBO.attach(gl::FBOAttachment::Depth, &m_shadowMaps);
     glDrawBuffer(GL_NONE);
@@ -92,8 +95,10 @@ void PointLightShadowPass::afterRender(Engine& engine, uint8_t pass) {
 
 void PointLightShadowPass::setManager(PointLightManager* pointLightManager) {
     m_pointLightManager = pointLightManager;
-    if (m_pointLightManager)
+    if (m_pointLightManager) {
+        allocateShadowMaps();
         m_pointLightManager->setMaxShadowLights(m_maxShadowLights);
+    }
 }
 
 uint8_t PointLightShadowPass::passes() const {
