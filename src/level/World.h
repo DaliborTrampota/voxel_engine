@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <shared_mutex>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -47,6 +48,20 @@ namespace engine {
         World(std::unique_ptr<ITerrainGenerator> gen, uint32_t genThreads = 8);
         World(std::unique_ptr<ITerrainGenerator> gen, glm::ivec3 chunkDims, uint32_t genThreads = 8);
         ~World();
+
+        /// @brief While alive, chunks this thread marks dirty are remeshed ahead of other queued work.
+        class UrgentEdits {
+          public:
+            UrgentEdits() { ++t_depth; }
+            ~UrgentEdits() { --t_depth; }
+            UrgentEdits(const UrgentEdits&) = delete;
+            UrgentEdits& operator=(const UrgentEdits&) = delete;
+
+            static bool active() { return t_depth > 0; }
+
+          private:
+            inline static thread_local int t_depth = 0;
+        };
 
         /// @brief Get the chunk dimensions for this world.
         /// @return The dimensions of chunks in this world.
@@ -110,11 +125,11 @@ namespace engine {
         /// @brief Gets the block ID at the given position.
         /// @param chID The chunk to query the block from
         /// @param pos The position of the block within the chunk (0 to Chunk::Dims)
-        /// @param fallbackToGenerator If true, the generator will be used to get the block ID if the chunk is not generated
+        /// @param fallbackToGenerator If true, the generator will be used to get the block ID if the chunk is missing or not yet populated
         /// @param state [out] The state of the block. If nullptr, the state will not be returned.
         /// @return the block ID or engine::InvalidBlockID if:
         ///         - The position is out of bounds (eg less than or greater than Chunk::Dims)
-        ///         - The chunk is not generated and fallbackToGenerator is false
+        ///         - The chunk is missing or not yet populated and fallbackToGenerator is false
         BlockID getBlockID(
             const ChunkID& chID,
             const glm::ivec3& pos,
@@ -140,10 +155,10 @@ namespace engine {
 
         /// @brief Gets the block ID at the given position.
         /// @param pos The position of the block in world space
-        /// @param fallbackToGenerator If true, the generator will be used to get the block ID if the chunk is not generated
+        /// @param fallbackToGenerator If true, the generator will be used to get the block ID if the chunk is missing or not yet populated
         /// @param state [out] The state of the block. If nullptr, the state will not be returned.
         /// @return the block ID or engine::InvalidBlockID if:
-        ///         - The chunk is not generated and fallbackToGenerator is false
+        ///         - The chunk is missing or not yet populated and fallbackToGenerator is false
         BlockID getBlockID(glm::vec3 pos, bool fallbackToGenerator, BlockState** state = nullptr);
 
         /// @brief Gets the terrain generator for this world.
@@ -220,17 +235,21 @@ namespace engine {
 
         /// @brief Checks if the face of current block facing given direction can be seen and thus should be rendered.
         /// @param curBlock The current block.
-        /// @param pos The position of the current block.
-        /// @param dir The direction from which the face is being checked.
+        /// @param neighbourChunk The chunk containing the neighbouring block, or nullptr if not loaded.
+        /// @param neighbourPos The neighbouring block's position local to neighbourChunk.
         /// @return true if the face can be seen (face should be rendered), false otherwise.
-        bool canSeeFace(const Block& curBlock, glm::vec3 pos, glm::ivec3 dir) const;
+        bool canSeeFace(
+            const Block& curBlock, const Chunk* neighbourChunk, const glm::ivec3& neighbourPos
+        ) const;
 
 
         friend class Chunk;
 
       private:
-        void updateChunk(ChunkID id);
-        mutable std::mutex m_mutex;
+        void updateChunk(ChunkID id, bool urgent);
+        /// @brief Fires the before-load event and populates the chunk, once, whichever job gets there first.
+        void ensurePopulated(const std::shared_ptr<Chunk>& chunk);
+        mutable std::shared_mutex m_mutex;
     };
 
     template <typename T>

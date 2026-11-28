@@ -42,6 +42,15 @@ class ThreadPool {
         // clang-format on
     }
 
+    /// @brief Queues a job that workers take before any job added with add().
+    void addUrgent(Job&& job) {
+        {
+            std::unique_lock lock(m_mutex);
+            m_urgentJobs.push(std::move(job));
+        }
+        m_cv.notify_one();
+    }
+
     std::future<void> addBatch(std::vector<Job> batch) {
         auto promise = std::make_shared<std::promise<void>>();
         auto remainingJobs = std::make_shared<std::atomic<size_t>>(batch.size());
@@ -77,9 +86,20 @@ class ThreadPool {
         m_threads.clear();
     }
 
-    void resume() { m_pause = false; }
+    /// @brief Lets workers take queued jobs again after pause().
+    void resume() {
+        {
+            std::unique_lock lock(m_mutex);
+            m_pause = false;
+        }
+        m_cv.notify_all();
+    }
 
-    void pause() { m_pause = true; }
+    /// @brief Workers finish their current job but take no new ones until resume().
+    void pause() {
+        std::unique_lock lock(m_mutex);
+        m_pause = true;
+    }
 
   private:
     void loop() {
@@ -90,18 +110,17 @@ class ThreadPool {
             Job job;
             {
                 std::unique_lock lock(m_mutex);
-                m_cv.wait(lock, [this] { return !m_jobs.empty() || m_terminate || m_pause; });
+                m_cv.wait(lock, [this] {
+                    return m_terminate || (!m_pause && (!m_urgentJobs.empty() || !m_jobs.empty()));
+                });
 
                 if (m_terminate) {
                     break;
                 }
 
-                if (m_jobs.empty()) {
-                    continue;
-                }
-
-                job = m_jobs.front();
-                m_jobs.pop();
+                std::queue<Job>& jobs = m_urgentJobs.empty() ? m_jobs : m_urgentJobs;
+                job = std::move(jobs.front());
+                jobs.pop();
             }
             job();
         }
@@ -113,4 +132,5 @@ class ThreadPool {
 
     std::vector<std::thread> m_threads;
     std::queue<Job> m_jobs;
+    std::queue<Job> m_urgentJobs;
 };

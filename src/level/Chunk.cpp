@@ -5,6 +5,7 @@
 #include <iostream>
 #include <memory>
 #include <ranges>
+#include <utility>
 
 
 #include <LWGL/buffer/Attributes.h>
@@ -20,6 +21,7 @@
 #include "block/VariantBlock.h"
 #include "block/Vertex.h"
 #include "data/RegistryManager.h"
+#include "utility/CoordUtils.h"
 #include "utility/Rotation.h"
 
 
@@ -49,7 +51,7 @@ bool Chunk::generateMesh() {
     if (!m_generatingMesh.compare_exchange_strong(expected, true))
         return false;
 
-    m_dirty = false;
+    m_dirty = 0;
 
     {
         std::lock_guard lock(m_backMutex);
@@ -107,11 +109,18 @@ bool Chunk::generateMesh() {
         }
     }
 
+    m_neighbourCache.fill(nullptr);
+    m_neighbourCacheResolved = 0;
+
     m_generated = true;
     m_meshReady = true;
     m_generatingMesh = false;
     afterGenerated();
     return true;
+}
+
+void Chunk::markDirty() {
+    m_dirty.fetch_or(World::UrgentEdits::active() ? DirtyBit | UrgentBit : DirtyBit);
 }
 
 const Block* Chunk::getBlock(glm::ivec3 pos, BlockState** state) {
@@ -137,7 +146,7 @@ void Chunk::setBlock(const glm::ivec3& pos, BlockID block) {
 
     blocks.get(block)->onPlaced(BlockSetContext{.chunk = this, .position = pos, .state = nullptr});
     m_world->afterBlockSet(position() + pos, block, nullptr);
-    m_dirty = true;
+    markDirty();
 }
 
 void Chunk::setBlock(const glm::ivec3& pos, BlockID block, BlockState state) {
@@ -156,7 +165,7 @@ void Chunk::setBlock(const glm::ivec3& pos, BlockID block, BlockState state) {
     BlockState* setState = m_data->getState(pos);
     blocks.get(block)->onPlaced(BlockSetContext{.chunk = this, .position = pos, .state = setState});
     m_world->afterBlockSet(position() + pos, block, setState);
-    m_dirty = true;
+    markDirty();
 }
 
 void Chunk::setBlock(const glm::ivec3& pos, MultiBlock&& multiBlock) {
@@ -164,7 +173,7 @@ void Chunk::setBlock(const glm::ivec3& pos, MultiBlock&& multiBlock) {
 
     // TODO onPlaced?
     m_world->afterBlockSet(position() + pos, Block::MultiblockID, nullptr);
-    m_dirty = true;
+    markDirty();
 }
 
 void Chunk::uploadVertices(const LayerPools& pools) {
@@ -221,14 +230,37 @@ std::string ChunkID::toString() const {
     return std::to_string(x) + "_" + std::to_string(y) + "_" + std::to_string(z);
 }
 
+const Chunk* Chunk::cachedNeighbour(const ChunkID& id) const {
+    glm::ivec3 offset = glm::ivec3(id) - glm::ivec3(m_coords);
+    if (offset == glm::ivec3(0))
+        return this;
+    if (glm::any(glm::greaterThan(glm::abs(offset), glm::ivec3(1))))
+        return nullptr;
+
+    glm::ivec3 slot = offset + 1;
+    const uint32_t index = slot.x + slot.y * 3 + slot.z * 9;
+    // A chunk created mid-build lists this one as a pre-existing neighbour and dirties it.
+    if (!(m_neighbourCacheResolved & (1u << index))) {
+        m_neighbourCache[index] = std::as_const(*m_world).getChunk(id);
+        m_neighbourCacheResolved |= 1u << index;
+    }
+    const auto& neighbour = m_neighbourCache[index];
+    return neighbour && neighbour->populated() ? neighbour.get() : nullptr;
+}
+
 void Chunk::generateMeshForGeometry(const MeshGenContext& ctx) {
     for (auto f : ctx.geometry->faces()) {
         if (glm::abs(ctx.geometryState.angle) > std::numeric_limits<float>::epsilon() * 2) {
             f.rotate(ctx.geometryState.axis, ctx.geometryState.angle);
         }
 
-        if (f.cull && !m_world->canSeeFace(*ctx.block, ctx.worldPos, f.cullDir))
-            continue;
+        if (f.cull) {
+            glm::ivec3 localPos = ctx.worldPos + f.cullDir;
+            const ChunkID neighbourID = extractChunkCoords(localPos, m_data->dims);
+            const Chunk* neighbour = cachedNeighbour(neighbourID);
+            if (!m_world->canSeeFace(*ctx.block, neighbour, localPos))
+                continue;
+        }
 
         f.translate(ctx.posInChunk);
 
@@ -248,7 +280,10 @@ void Chunk::generateMeshForGeometry(const MeshGenContext& ctx) {
 }
 
 void Chunk::generateMeshForBlock(
-    const Block* block, glm::ivec3 pos, const BlockState* state, const glm::ivec3& chunkBlockCoords
+    const Block* block,
+    glm::ivec3 pos,
+    const BlockState* state,
+    const glm::ivec3& chunkBlockCoords
 ) {
     LayerData& storage = m_renderLayers[block->layer()].write();
 
@@ -310,16 +345,17 @@ void Chunk::generateMeshForBlock(
 }
 
 Neighbours Chunk::getNeighbouringBlocks(glm::ivec3 pos) const {
-    std::array<BlockState*, 6> states{nullptr};
     Neighbours neighbours;
 
-    glm::ivec3 chPos = position();
     for (Side side : IterateSides) {
         size_t index = static_cast<size_t>(side);
-        glm::ivec3 dir = sideDirection(side);
-        glm::ivec3 nPos = chPos + pos + dir;
-        neighbours.sides[index] = m_world->getBlockID(nPos, false, &states[index]);
-        neighbours.facings[index] = states[index] ? states[index]->facing() : glm::vec3(0.0f);
+        glm::ivec3 localPos = position() + pos + sideDirection(side);
+        const Chunk* chunk = cachedNeighbour(extractChunkCoords(localPos, m_data->dims));
+
+        const BlockState* state = nullptr;
+        neighbours.sides[index] =
+            chunk ? chunk->m_data->getBlockAndState(localPos, state) : InvalidBlockID;
+        neighbours.facings[index] = state ? state->facing() : glm::vec3(0.0f);
     }
     return neighbours;
 }

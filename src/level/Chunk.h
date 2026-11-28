@@ -66,12 +66,16 @@ namespace engine {
         /// @brief Generates the chunk data per TerrainGenerator if not generated yet.
         void populateTerrainData();
         bool generated() const { return m_generated; }
+        /// @brief True once the block data is final, possibly before the first mesh build.
+        bool populated() const { return m_populated; }
 
         /// @brief Generates the mesh data for the chunk.
         /// @return true if the mesh was generated, false if it was already generating.
         /// @note This function is thread-safe.
         bool generateMesh();
 
+        /// @brief Marks the mesh stale; inside a World::UrgentEdits scope its remesh jumps the queue.
+        void markDirty();
 
         const Block* getBlock(glm::ivec3 pos, BlockState** state = nullptr);
         void setBlock(const glm::ivec3& pos, BlockID block);
@@ -93,8 +97,6 @@ namespace engine {
         glm::mat4 modelMatrix() const;
         const gl::PoolAllocation& alloc(Layer layer) const { return m_renderLayers[layer].allocation; }
 
-        Neighbours getNeighbouringBlocks(glm::ivec3 pos) const;
-
         /// @section Events
         // TODO probably remove this
         virtual void afterGenerated() {}
@@ -108,7 +110,13 @@ namespace engine {
         World* m_world;
         ChunkID m_coords;
         std::unique_ptr<IChunkData> m_data;
-        std::atomic_bool m_dirty{false};
+        enum DirtyBits : uint8_t { DirtyBit = 1, UrgentBit = 2 };
+        /// @brief One atomic so a build consumes dirty and urgent together.
+        std::atomic<uint8_t> m_dirty{0};
+
+        enum class Remesh : uint8_t { None, Normal, Urgent };
+        /// @brief Lane of the latest remesh job not yet started, so World::update queues each chunk once.
+        std::atomic<Remesh> m_queued{Remesh::None};
 
         struct GeometryState {
             glm::vec3 axis;
@@ -125,6 +133,10 @@ namespace engine {
         };
 
         GeometryState calculateGeometryState(const Block* block, const BlockState* state) const;
+        /// @brief Mesh-build only: the chunk if loaded and populated, else nullptr.
+        const Chunk* cachedNeighbour(const ChunkID& id) const;
+        /// @brief Mesh-build only: reads through the neighbour cache, InvalidBlockID where a chunk is missing.
+        Neighbours getNeighbouringBlocks(glm::ivec3 pos) const;
         void generateMeshForGeometry(const MeshGenContext& ctx);
 
         void generateMeshForBlock(
@@ -149,10 +161,16 @@ namespace engine {
       private:
         std::array<LayerBuffer, Layers::Max> m_renderLayers;
 
+        std::once_flag m_populateOnce;
+        std::atomic_bool m_populated{false};
         std::atomic_bool m_generated{false};
         std::atomic_bool m_generatingMesh{false};
         std::atomic_bool m_meshReady{false};
         std::mutex m_backMutex;
+
+        /// @brief 3x3x3 neighbours resolved at most once per mesh build, absent ones included.
+        mutable std::array<std::shared_ptr<const Chunk>, 27> m_neighbourCache;
+        mutable uint32_t m_neighbourCacheResolved = 0;
 
         friend class World;
     };
