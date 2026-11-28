@@ -110,8 +110,9 @@ namespace engine {
         World* m_world;
         ChunkID m_coords;
         std::unique_ptr<IChunkData> m_data;
-        std::atomic_bool m_dirty{false};
-        std::atomic_bool m_urgent{false};
+        enum DirtyBits : uint8_t { DirtyBit = 1, UrgentBit = 2 };
+        /// @brief One atomic so a build consumes dirty and urgent together.
+        std::atomic<uint8_t> m_dirty{0};
 
         enum class Remesh : uint8_t { None, Normal, Urgent };
         /// @brief Lane of the latest remesh job not yet started, so World::update queues each chunk once.

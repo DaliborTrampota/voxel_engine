@@ -411,7 +411,8 @@ void World::render(Engine& engine, const Camera* camera, int pass) {
                 .batch = layer.batch.get(),
                 .material = &m_material,
                 .camera = camera,
-                .passMask = static_cast<RenderPass::ID>(layer.passMask & ~RenderPass::PointLightShadow)
+                .passMask =
+                    static_cast<RenderPass::ID>(layer.passMask & ~RenderPass::PointLightShadow)
             }
         );
         if (!layer.lightBatch)
@@ -446,7 +447,7 @@ void World::updateChunk(ChunkID id, bool urgent) {
         lock.unlock();
         chunk->m_queued = Chunk::Remesh::None;
         // A job overtaken by an urgent one, or by the chunk's load, finds nothing to do.
-        if (chunk->m_dirty)
+        if ((chunk->m_dirty & Chunk::DirtyBit) && chunk->generated())
             chunk->generateMesh();
     };
     if (urgent)
@@ -573,10 +574,13 @@ void World::update(float dt) {
         std::lock_guard<std::mutex> lock(m_mutex);
         for (const ChunkID& pos : m_loadedChunks) {
             auto it = m_chunks.find(pos);
-            if (it == m_chunks.end() || !it->second->m_dirty)
+            if (it == m_chunks.end() || !it->second->generated())
                 continue;
             Chunk& chunk = *it->second;
-            const bool urgent = chunk.m_urgent.load();
+            const uint8_t dirty = chunk.m_dirty;
+            if (!(dirty & Chunk::DirtyBit))
+                continue;
+            const bool urgent = dirty & Chunk::UrgentBit;
             const Chunk::Remesh queued = chunk.m_queued;
             if (queued == Chunk::Remesh::Urgent || (queued == Chunk::Remesh::Normal && !urgent))
                 continue;

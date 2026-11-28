@@ -50,8 +50,7 @@ bool Chunk::generateMesh() {
     if (!m_generatingMesh.compare_exchange_strong(expected, true))
         return false;
 
-    m_dirty = false;
-    m_urgent = false;
+    m_dirty = 0;
 
     {
         std::lock_guard lock(m_backMutex);
@@ -119,9 +118,7 @@ bool Chunk::generateMesh() {
 }
 
 void Chunk::markDirty() {
-    if (World::UrgentEdits::active())
-        m_urgent = true;
-    m_dirty = true;
+    m_dirty.fetch_or(World::UrgentEdits::active() ? DirtyBit | UrgentBit : DirtyBit);
 }
 
 const Block* Chunk::getBlock(glm::ivec3 pos, BlockState** state) {
