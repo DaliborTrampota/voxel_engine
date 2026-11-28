@@ -246,6 +246,8 @@ namespace engine {
 
       private:
         void updateChunk(ChunkID id, bool urgent);
+        /// @brief Fires the before-load event and populates the chunk, once, whichever job gets there first.
+        void ensurePopulated(const std::shared_ptr<Chunk>& chunk);
         mutable std::mutex m_mutex;
     };
 

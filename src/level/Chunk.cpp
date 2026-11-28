@@ -239,7 +239,8 @@ const Chunk* Chunk::meshNeighbour(const ChunkID& id) {
     auto& neighbour = m_meshNeighbours[slot.x + slot.y * 3 + slot.z * 9];
     if (!neighbour)  // Missing neighbours are re-queried so a chunk loaded mid-build is picked up
         neighbour = m_world->getChunk(id);
-    return neighbour.get();
+    // An unpopulated neighbour counts as missing; its load dirties this chunk.
+    return neighbour && neighbour->populated() ? neighbour.get() : nullptr;
 }
 
 void Chunk::generateMeshForGeometry(const MeshGenContext& ctx) {

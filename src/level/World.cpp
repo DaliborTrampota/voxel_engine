@@ -90,6 +90,7 @@ std::future<void> World::loadChunks(const glm::ivec3& from, const glm::ivec3& to
 
     std::vector<std::shared_ptr<const Chunk>> unloadEvents;
     std::vector<Job> jobs;
+    std::unordered_set<ChunkID> created;
 
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -123,16 +124,31 @@ std::future<void> World::loadChunks(const glm::ivec3& from, const glm::ivec3& to
 
                     auto chunk = createChunk(id);
                     m_chunks.emplace(id, chunk);
+                    created.insert(id);
 
-                    jobs.push_back([this, id, chunk] {
-                        ChunkBeforeLoadEvent event(chunk);
-                        fireChunkBeforeLoadEvent(&event);
-                        chunk->populateTerrainData();
+                    // Neighbours from earlier loads may have meshed without this chunk.
+                    std::vector<ChunkID> preexisting;
+                    for (Side side : IterateSides) {
+                        const ChunkID nid(id + sideDirection(side));
+                        if (m_chunks.contains(nid) && !created.contains(nid))
+                            preexisting.push_back(nid);
+                    }
+
+                    jobs.push_back([this, id, chunk, preexisting = std::move(preexisting)] {
+                        ensurePopulated(chunk);
+                        for (Side side : IterateSides)
+                            if (auto neighbour = getChunk(ChunkID(id + sideDirection(side))))
+                                ensurePopulated(neighbour);
                         chunk->generateMesh();
 
                         std::lock_guard<std::mutex> lock(m_mutex);
                         if (m_chunks.find(id) != m_chunks.end()) {
                             m_loadedChunks.insert(id);
+                        }
+                        for (const ChunkID& nid : preexisting) {
+                            auto it = m_chunks.find(nid);
+                            if (it != m_chunks.end())
+                                it->second->markDirty();
                         }
                     });
                 }
@@ -151,6 +167,15 @@ std::future<void> World::loadChunks(const glm::ivec3& from, const glm::ivec3& to
 
     m_genPool.resume();
     return m_genPool.addBatch(jobs);
+}
+
+void World::ensurePopulated(const std::shared_ptr<Chunk>& chunk) {
+    std::call_once(chunk->m_populateOnce, [&] {
+        ChunkBeforeLoadEvent event(chunk);
+        fireChunkBeforeLoadEvent(&event);
+        chunk->populateTerrainData();
+        chunk->m_populated = true;
+    });
 }
 
 void World::unloadChunks(const glm::ivec3& from, const glm::ivec3& to) {
@@ -265,7 +290,7 @@ BlockID World::getBlockID(
     const ChunkID& chID, const glm::ivec3& pos, bool fallbackToGenerator, BlockState** state
 ) {
     auto chunk = m_chunks.find(chID);
-    if (chunk == m_chunks.end() || !chunk->second->generated()) {
+    if (chunk == m_chunks.end() || !chunk->second->populated()) {
         if (fallbackToGenerator)
             return m_generator->voxelAt(pos + chID * m_chunkDims);
         return InvalidBlockID;
@@ -279,7 +304,7 @@ BlockID World::getBlockID(
 BlockID World::getBlockID(glm::vec3 pos, bool fallbackToGenerator, BlockState** state) {
     ChunkID chID = extractChunkCoords(pos, m_chunkDims);
     auto chunk = m_chunks.find(chID);
-    if (chunk == m_chunks.end() || !chunk->second->generated()) {
+    if (chunk == m_chunks.end() || !chunk->second->populated()) {
         if (fallbackToGenerator)
             return m_generator->voxelAt(glm::ivec3(pos) + chID * m_chunkDims);
         return InvalidBlockID;

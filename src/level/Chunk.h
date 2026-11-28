@@ -66,6 +66,8 @@ namespace engine {
         /// @brief Generates the chunk data per TerrainGenerator if not generated yet.
         void populateTerrainData();
         bool generated() const { return m_generated; }
+        /// @brief True once the block data is final, possibly before the first mesh build.
+        bool populated() const { return m_populated; }
 
         /// @brief Generates the mesh data for the chunk.
         /// @return true if the mesh was generated, false if it was already generating.
@@ -158,6 +160,8 @@ namespace engine {
       private:
         std::array<LayerBuffer, Layers::Max> m_renderLayers;
 
+        std::once_flag m_populateOnce;
+        std::atomic_bool m_populated{false};
         std::atomic_bool m_generated{false};
         std::atomic_bool m_generatingMesh{false};
         std::atomic_bool m_meshReady{false};
